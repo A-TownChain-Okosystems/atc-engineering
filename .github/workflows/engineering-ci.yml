@@ -28,6 +28,8 @@ jobs:
         run: cargo fmt --all -- --check
       - name: Build evidence negative regression tests
         run: python3 tests/test_validate_build_evidence.py
+      - name: GitHub Actions evidence verifier regression tests
+        run: python3 tests/test_verify_reconciliation_evidence.py
       - name: Test workspace
         run: cargo test --locked --workspace --all-features
       - name: Install JSON Schema validator
