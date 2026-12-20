@@ -38,6 +38,7 @@ def fixture_responses():
         RUN_PATH: {
             "id": 123,
             "head_sha": SHA,
+            "head_branch": "main",
             "status": "completed",
             "conclusion": "success",
         },
@@ -77,6 +78,7 @@ def valid_claim():
         "evidence": [{
             "evidence_id": "e1",
             "head_sha": SHA,
+            "head_branch": "main",
             "workflow_run_id": 123,
             "job": "contract-tests",
             "step": "verify-status-contract",
@@ -134,6 +136,30 @@ class VerifyExternalEvidenceTests(unittest.TestCase):
         responses = fixture_responses()
         responses[RUN_PATH]["head_sha"] = "c" * 40
         with self.assertRaisesRegex(EvidenceVerificationError, "run head SHA mismatch"):
+            verifier(responses).verify_claim(valid_claim())
+
+    def test_wrong_branch_blocks(self):
+        responses = fixture_responses()
+        responses[RUN_PATH]["head_branch"] = "feature/other"
+        with self.assertRaisesRegex(EvidenceVerificationError, "branch mismatch"):
+            verifier(responses).verify_claim(valid_claim())
+
+    def test_empty_object_run_payload_blocks(self):
+        responses = fixture_responses()
+        responses[RUN_PATH] = {}
+        with self.assertRaisesRegex(EvidenceVerificationError, "run ID mismatch"):
+            verifier(responses).verify_claim(valid_claim())
+
+    def test_missing_total_count_blocks(self):
+        responses = fixture_responses()
+        responses[JOBS_PAGE_1] = {"jobs": responses[JOBS_PAGE_1]["jobs"]}
+        with self.assertRaisesRegex(EvidenceVerificationError, "total_count is missing or invalid"):
+            verifier(responses).verify_claim(valid_claim())
+
+    def test_malformed_job_item_blocks(self):
+        responses = fixture_responses()
+        responses[JOBS_PAGE_1] = {"total_count": 1, "jobs": [None]}
+        with self.assertRaisesRegex(EvidenceVerificationError, "malformed item"):
             verifier(responses).verify_claim(valid_claim())
 
     def test_failed_job_blocks(self):
@@ -359,6 +385,19 @@ class VerifyExternalEvidenceTests(unittest.TestCase):
         with self.assertRaisesRegex(EvidenceVerificationError, "HTTP 403.*attempts=1"):
             verifier(opener=opener).verify_claim(valid_claim())
         self.assertEqual(len(calls), 1)
+
+    def test_401_and_404_are_not_retried(self):
+        for status in (401, 404):
+            with self.subTest(status=status):
+                calls = []
+
+                def opener(request, timeout=30):
+                    calls.append(request.full_url)
+                    raise http_error(request, status, b"permanent API error")
+
+                with self.assertRaisesRegex(EvidenceVerificationError, f"HTTP {status}.*attempts=1"):
+                    verifier(opener=opener).verify_claim(valid_claim())
+                self.assertEqual(len(calls), 1)
 
     def test_transient_transport_error_retries_then_recovers(self):
         fallback = make_opener(fixture_responses())
