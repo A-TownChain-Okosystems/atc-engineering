@@ -244,6 +244,12 @@ class GitHubActionsEvidenceVerifier:
             raise EvidenceVerificationError("workflow run ID mismatch")
         if run.get("head_sha") != checked_sha:
             raise EvidenceVerificationError("workflow run head SHA mismatch")
+        expected_branch = item.get("head_branch")
+        if expected_branch is not None:
+            if not isinstance(expected_branch, str) or not expected_branch.strip():
+                raise EvidenceVerificationError("head_branch must be a non-empty string when supplied")
+            if run.get("head_branch") != expected_branch:
+                raise EvidenceVerificationError("workflow run branch mismatch")
         if run.get("status") != "completed" or run.get("conclusion") != "success":
             raise EvidenceVerificationError("workflow run is not completed successfully")
 
